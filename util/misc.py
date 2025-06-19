@@ -303,7 +303,33 @@ def add_weight_decay(model, weight_decay=1e-5, skip_list=()):
         {'params': decay, 'weight_decay': weight_decay}]
 
 
-def save_model(args, epoch, model, model_without_ddp, optimizer, loss_scaler, ema_params=None, epoch_name=None):
+# def save_model(args, epoch, model, model_without_ddp, optimizer, loss_scaler, ema_params=None, epoch_name=None):
+#     if epoch_name is None:
+#         epoch_name = str(epoch)
+#     output_dir = Path(args.output_dir)
+#     checkpoint_path = output_dir / ('checkpoint-%s.pth' % epoch_name)
+
+#     # ema
+#     if ema_params is not None:
+#         ema_state_dict = copy.deepcopy(model_without_ddp.state_dict())
+#         for i, (name, _value) in enumerate(model_without_ddp.named_parameters()):
+#             assert name in ema_state_dict
+#             ema_state_dict[name] = ema_params[i]
+#     else:
+#         ema_state_dict = None
+
+#     to_save = {
+#         'model': model_without_ddp.state_dict(),
+#         'model_ema': ema_state_dict,
+#         'optimizer': optimizer.state_dict(),
+#         'epoch': epoch,
+#         'scaler': loss_scaler.state_dict(),
+#         'args': args,
+#     }
+#     save_on_master(to_save, checkpoint_path)
+
+
+def save_model(args, epoch, model, model_without_ddp, optimizer_g, optimizer_d, loss_scaler_g, loss_scaler_d, ema_params=None, epoch_name=None):
     if epoch_name is None:
         epoch_name = str(epoch)
     output_dir = Path(args.output_dir)
@@ -321,9 +347,11 @@ def save_model(args, epoch, model, model_without_ddp, optimizer, loss_scaler, em
     to_save = {
         'model': model_without_ddp.state_dict(),
         'model_ema': ema_state_dict,
-        'optimizer': optimizer.state_dict(),
+        'optimizer_g': optimizer_g.state_dict(),
+        'optimizer_d': optimizer_d.state_dict(),
         'epoch': epoch,
-        'scaler': loss_scaler.state_dict(),
+        'scaler_g': loss_scaler_g.state_dict(),
+        'scaler_d': loss_scaler_d.state_dict(),
         'args': args,
     }
     save_on_master(to_save, checkpoint_path)

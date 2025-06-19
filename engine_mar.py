@@ -153,7 +153,6 @@ def evaluate(model_without_ddp, vae, ema_params, args, epoch, batch_size=16, log
     #     model_without_ddp.load_state_dict(ema_state_dict)
 
     class_num = args.class_num
-    args.num_images = 1000
     assert args.num_images % class_num == 0  # number of images per class must be the same
     class_label_gen_world = np.arange(0, class_num).repeat(args.num_images // class_num)
     class_label_gen_world = np.hstack([class_label_gen_world, np.zeros(50000)])
@@ -201,6 +200,8 @@ def evaluate(model_without_ddp, vae, ema_params, args, epoch, batch_size=16, log
             gen_img = gen_img.astype(np.uint8)[:, :, ::-1]
             cv2.imwrite(os.path.join(save_folder, '{}.png'.format(str(img_id).zfill(5))), gen_img)
 
+        # break
+
 
     torch.distributed.barrier()
     time.sleep(10)
@@ -239,7 +240,7 @@ def evaluate(model_without_ddp, vae, ema_params, args, epoch, batch_size=16, log
         log_writer.add_scalar('is{}'.format(postfix), inception_score, epoch)
         print("FID: {:.4f}, Inception Score: {:.4f}".format(fid, inception_score))
         # remove temporal saving folder
-        shutil.rmtree(save_folder)
+        # shutil.rmtree(save_folder)
 
     torch.distributed.barrier()
     time.sleep(10)

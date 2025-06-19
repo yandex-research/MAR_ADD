@@ -294,8 +294,8 @@ def main(args):
 
         # save checkpoint
         # if epoch % args.save_last_freq == 0 or epoch + 1 == args.epochs:
-        misc.save_model(args=args, model=model, model_without_ddp=model_without_ddp, optimizer=optimizer_g,
-                        loss_scaler=loss_scaler_g, epoch=epoch, ema_params=ema_params, epoch_name="last")
+        misc.save_model(args=args, model=model, model_without_ddp=model_without_ddp, optimizer_g=optimizer_g, optimizer_d=optimizer_d,
+                        loss_scaler_g=loss_scaler_g, loss_scaler_d=loss_scaler_d, epoch=epoch, ema_params=ema_params, epoch_name="last")
 
         # online evaluation
         # if args.online_eval and (epoch % args.eval_freq == 0 or epoch + 1 == args.epochs):

@@ -20,15 +20,6 @@ class DiffLoss(nn.Module):
             grad_checkpointing=grad_checkpointing
         )
 
-        # self.net_d = SimpleMLPAdaLN_d(
-        #     in_channels=target_channels,
-        #     model_channels=width,
-        #     out_channels=1,  # for vlb loss
-        #     z_channels=z_channels,
-        #     num_res_blocks=depth,
-        #     grad_checkpointing=grad_checkpointing
-        # )
-
         self.net_d = SimpleMLPAdaLN(
             in_channels=target_channels,
             model_channels=width,
@@ -38,36 +29,127 @@ class DiffLoss(nn.Module):
             grad_checkpointing=grad_checkpointing
         )
 
+        self.train_diffusion = create_diffusion(timestep_respacing="5", noise_schedule="cosine")
+        self.gen_diffusion = create_diffusion(timestep_respacing='5', noise_schedule="cosine")
 
-    def forward_d(self, target, z, mask=None):
-        t = torch.randint(999, 1000, (target.shape[0],), device=target.device)
-        noise = torch.randn_like(target, device=target.device)
-        x0_pred = self.net(noise, t, z)[:, :self.in_channels]
+        self.noise_coefs = torch.from_numpy(self.gen_diffusion.sqrt_one_minus_alphas_cumprod).float().cuda()
+        self.signal_coefs = torch.from_numpy(self.gen_diffusion.sqrt_alphas_cumprod).float().cuda()
 
-        loss = -torch.log(1 - torch.sigmoid(self.net_d(x0_pred, t, z))).squeeze() - torch.log(torch.sigmoid(self.net_d(target, t, z))).squeeze()
+        print(self.gen_diffusion.num_timesteps)
+        print(self.train_diffusion.num_timesteps)
 
-        if mask is not None:
-            loss = (loss * mask).sum() / mask.sum()
-        print('d:', loss.mean().item())
-        return loss.mean()
-    
+
     def forward_g(self, target, z, mask=None):
-        t = torch.randint(999, 1000, (target.shape[0],), device=target.device)
-        noise = torch.randn_like(target, device=target.device)
-        x0_pred = self.net(noise, t, z)[:, :self.in_channels]
+        timesteps = torch.tensor(self.train_diffusion.timestep_map, device=target.device)
+        t_ = torch.randint(1, len(timesteps), (target.shape[0],), device=target.device)
+        t = timesteps[t_]
+        # t = torch.tensor([timesteps[i] for i in t_], device=target.device)
+        noise = torch.randn_like(target)
+        noise_coef = self.noise_coefs[t_].unsqueeze(dim=-1)
+        signal_coef = self.signal_coefs[t_].unsqueeze(dim=-1)
+        x_t = signal_coef * target + noise_coef * noise
+        x0_pred = self.net(x_t, t, z)[:, :self.in_channels]
 
+        t = torch.randint(999, 1000, (target.shape[0],), device=target.device)
         loss = -torch.log(torch.sigmoid(self.net_d(x0_pred, t, z))).squeeze()
 
         if mask is not None:
             loss = (loss * mask).sum() / mask.sum()
-        print('g:', loss.mean().item())
+        # print('loss_g:', loss.mean().item())
         return loss.mean()
+    
+    def forward_d(self, target, z, mask=None):        
+        timesteps = torch.tensor(self.train_diffusion.timestep_map, device=target.device)
+        t_ = torch.randint(1, len(timesteps), (target.shape[0],), device=target.device)
+        t = timesteps[t_]
+        # t = torch.tensor([timesteps[i] for i in t_], device=target.device)
+        noise = torch.randn_like(target)
+        noise_coef = self.noise_coefs[t_].unsqueeze(dim=-1)
+        signal_coef = self.signal_coefs[t_].unsqueeze(dim=-1)
+        x_t = signal_coef * target + noise_coef * noise
+        x0_pred = self.net(x_t, t, z)[:, :self.in_channels]
+
+        t = torch.randint(999, 1000, (target.shape[0],), device=target.device) 
+        loss = - torch.log(1 - torch.sigmoid(self.net_d(x0_pred, t, z))).squeeze() - torch.log(torch.sigmoid(self.net_d(target, t, z))).squeeze()
+
+        if mask is not None:
+            loss = (loss * mask).sum() / mask.sum()
+        # print('loss_d:', loss.mean().item())
+        return loss.mean()
+    
 
     def sample(self, z, temperature=1.0, cfg=1.0):
-        t = torch.randint(999, 1000, (z.shape[0],), device=z.device)
-        noise = torch.randn((z.shape[0], self.in_channels), device=z.device)
-        x0_pred = self.net(noise, t, z)[:, :self.in_channels]
-        return x0_pred.float()
+        latents = torch.randn(z.shape[0], self.in_channels, device=z.device)
+        timesteps = self.gen_diffusion.timestep_map[::-1][:-1]
+        # print(timesteps, len(timesteps))
+        
+        for i, t in enumerate(timesteps):
+            t = torch.tensor([t] * z.shape[0]).to(z.device)
+            noise_pred = self.net(latents, t, z)[:, :self.in_channels]
+            x0_pred = noise_pred
+
+            if i + 1 < len(timesteps):
+                s = torch.tensor([len(timesteps) - (i+1)] * z.shape[0], device=z.device)
+                noise_coef = self.noise_coefs[s].float().unsqueeze(dim=-1)
+                signal_coef = self.signal_coefs[s].unsqueeze(dim=-1)
+                latents = signal_coef * x0_pred + noise_coef * torch.randn_like(x0_pred)
+            else:
+                latents = x0_pred
+        return latents.float()
+
+
+# class DiffLoss(nn.Module):
+#     """Diffusion Loss"""
+#     def __init__(self, target_channels, z_channels, depth, width, num_sampling_steps, grad_checkpointing=False):
+#         super(DiffLoss, self).__init__()
+#         self.in_channels = target_channels
+#         self.net = SimpleMLPAdaLN(
+#             in_channels=target_channels,
+#             model_channels=width,
+#             out_channels=target_channels * 2,  # for vlb loss
+#             z_channels=z_channels,
+#             num_res_blocks=depth,
+#             grad_checkpointing=grad_checkpointing
+#         )
+
+#         self.net_d = SimpleMLPAdaLN(
+#             in_channels=target_channels,
+#             model_channels=width,
+#             out_channels=1,  # for vlb loss
+#             z_channels=z_channels,
+#             num_res_blocks=depth,
+#             grad_checkpointing=grad_checkpointing
+#         )    
+
+#     def forward_d(self, target, z, mask=None):
+#         t = torch.randint(999, 1000, (target.shape[0],), device=target.device)
+#         noise = torch.randn_like(target, device=target.device)
+#         x0_pred = self.net(noise, t, z)[:, :self.in_channels]
+
+#         loss = -torch.log(1 - torch.sigmoid(self.net_d(x0_pred, t, z))).squeeze() - torch.log(torch.sigmoid(self.net_d(target, t, z))).squeeze()
+
+#         if mask is not None:
+#             loss = (loss * mask).sum() / mask.sum()
+#         print('d:', loss.mean().item())
+#         return loss.mean()
+    
+#     def forward_g(self, target, z, mask=None):
+#         t = torch.randint(999, 1000, (target.shape[0],), device=target.device)
+#         noise = torch.randn_like(target, device=target.device)
+#         x0_pred = self.net(noise, t, z)[:, :self.in_channels]
+
+#         loss = -torch.log(torch.sigmoid(self.net_d(x0_pred, t, z))).squeeze()
+
+#         if mask is not None:
+#             loss = (loss * mask).sum() / mask.sum()
+#         print('g:', loss.mean().item())
+#         return loss.mean()
+
+#     def sample(self, z, temperature=1.0, cfg=1.0):
+#         t = torch.randint(999, 1000, (z.shape[0],), device=z.device)
+#         noise = torch.randn((z.shape[0], self.in_channels), device=z.device)
+#         x0_pred = self.net(noise, t, z)[:, :self.in_channels]
+#         return x0_pred.float()
 
 
 def modulate(x, shift, scale):
@@ -165,18 +247,6 @@ class FinalLayer(nn.Module):
         x = self.linear(x)
         return x
 
-
-class FinalLayer_d(nn.Module):
-    """
-    The final layer adopted from DiT.
-    """
-    def __init__(self, model_channels, out_channels):
-        super().__init__()
-        self.linear = nn.Linear(model_channels, out_channels, bias=True)
-
-    def forward(self, x):
-        x = self.linear(x)
-        return x
 
 class SimpleMLPAdaLN(nn.Module):
     """
@@ -277,63 +347,3 @@ class SimpleMLPAdaLN(nn.Module):
         eps = torch.cat([half_eps, half_eps], dim=0)
         return torch.cat([eps, rest], dim=1)
 
-
-
-
-class SimpleMLPAdaLN_d(nn.Module):
-    """
-    The MLP for Diffusion Loss.
-    :param in_channels: channels in the input Tensor.
-    :param model_channels: base channel count for the model.
-    :param out_channels: channels in the output Tensor.
-    :param z_channels: channels in the condition.
-    :param num_res_blocks: number of residual blocks per downsample.
-    """
-
-    def __init__(
-        self,
-        in_channels,
-        model_channels,
-        out_channels,
-        z_channels,
-        num_res_blocks,
-        grad_checkpointing=False
-    ):
-        super().__init__()
-
-        self.in_channels = in_channels
-        self.model_channels = model_channels
-        self.out_channels = out_channels
-        self.num_res_blocks = num_res_blocks
-        self.grad_checkpointing = grad_checkpointing
-
-
-        self.input_proj = nn.Linear(in_channels, model_channels)
-
-        self.final_layer = FinalLayer_d(model_channels, out_channels)
-
-        self.initialize_weights()
-
-    def initialize_weights(self):
-        def _basic_init(module):
-            if isinstance(module, nn.Linear):
-                torch.nn.init.xavier_uniform_(module.weight)
-                if module.bias is not None:
-                    nn.init.constant_(module.bias, 0)
-        self.apply(_basic_init)
-
-
-        nn.init.constant_(self.final_layer.linear.weight, 0)
-        nn.init.constant_(self.final_layer.linear.bias, 0)
-
-    def forward(self, x):
-        """
-        Apply the model to an input batch.
-        :param x: an [N x C] Tensor of inputs.
-        :param t: a 1-D batch of timesteps.
-        :param c: conditioning from AR transformer.
-        :return: an [N x C] Tensor of outputs.
-        """
-        x = self.input_proj(x)
-
-        return self.final_layer(x)
