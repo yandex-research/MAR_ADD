@@ -256,12 +256,14 @@ def main(args):
         ema_params = None
         print("Resume checkpoint %s" % args.resume)
 
-        # if 'optimizer' in checkpoint and 'epoch' in checkpoint:
-        #     optimizer.load_state_dict(checkpoint['optimizer'])
-        #     args.start_epoch = checkpoint['epoch'] + 1
-        #     if 'scaler' in checkpoint:
-        #         loss_scaler.load_state_dict(checkpoint['scaler'])
-        #     print("With optim & sched!")
+        if 'optimizer_g' in checkpoint and 'epoch' in checkpoint:
+            optimizer_g.load_state_dict(checkpoint['optimizer_g'])
+            optimizer_d.load_state_dict(checkpoint['optimizer_d'])
+            args.start_epoch = checkpoint['epoch'] + 1
+            if 'scaler_g' in checkpoint:
+                loss_scaler_g.load_state_dict(checkpoint['scaler_g'])
+                loss_scaler_d.load_state_dict(checkpoint['scaler_d'])
+            print("With optim & sched!")
         del checkpoint
     else:
         # model_params = list(model_without_ddp.parameters())
@@ -299,12 +301,12 @@ def main(args):
 
         # online evaluation
         # if args.online_eval and (epoch % args.eval_freq == 0 or epoch + 1 == args.epochs):
-        torch.cuda.empty_cache()
-        evaluate(model_without_ddp, vae, ema_params, args, epoch, batch_size=args.eval_bsz, log_writer=log_writer,
-                    cfg=1.0, use_ema=True)
-        if not (args.cfg == 1.0 or args.cfg == 0.0):
-            evaluate(model_without_ddp, vae, ema_params, args, epoch, batch_size=args.eval_bsz // 2,
-                        log_writer=log_writer, cfg=args.cfg, use_ema=True)
+        # torch.cuda.empty_cache()
+        # evaluate(model_without_ddp, vae, ema_params, args, epoch, batch_size=args.eval_bsz, log_writer=log_writer,
+        #             cfg=1.0, use_ema=True)
+        # if not (args.cfg == 1.0 or args.cfg == 0.0):
+        #     evaluate(model_without_ddp, vae, ema_params, args, epoch, batch_size=args.eval_bsz // 2,
+        #                 log_writer=log_writer, cfg=args.cfg, use_ema=True)
         torch.cuda.empty_cache()
 
         if misc.is_main_process():
